@@ -1,0 +1,73 @@
+version: "3.9"
+
+services:
+
+  # ── PostgreSQL ──────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    container_name: birdsense_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       birdsense
+      POSTGRES_USER:     postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d birdsense"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── FastAPI Backend ─────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: birdsense_api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL:                 postgresql://postgres:postgres@db:5432/birdsense
+      SECRET_KEY:                   change-this-in-production-32chars!!
+      DEBUG:                        "false"
+      ALLOWED_ORIGINS:              http://localhost,http://localhost:80
+      ADMIN_EMAIL:                  admin@birdsense.com
+      ADMIN_PASSWORD:               admin123
+      ADMIN_NAME:                   Admin
+      UPLOAD_DIR:                   /app/uploads
+      MODEL_PATH:                   /app/model/bird_classifier.joblib
+      SCALER_PATH:                  /app/model/scaler.joblib
+      LABEL_ENCODER_PATH:           /app/model/label_encoder.joblib
+    volumes:
+      - uploads_data:/app/uploads
+      - model_data:/app/model
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ── React Frontend ──────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: birdsense_web
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+
+volumes:
+  postgres_data:
+  uploads_data:
+  model_data:
